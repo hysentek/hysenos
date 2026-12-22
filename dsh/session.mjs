@@ -5,7 +5,7 @@ import { SERVER_NAME } from "../src/config.mjs";
 import { sleep } from "../src/feed.mjs";
 
 export function skillFrom(text) {
-  const [, head, content] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text);
+  const [, head, content] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text.replaceAll("\r\n", "\n")); // git trên Windows có thể đổi xuống dòng
   const field = (key) => new RegExp(`^${key}: (.*)$`, "m").exec(head)[1];
   return { name: field("name"), description: field("description"), content: content.trim(), source: "runtime" };
 }
