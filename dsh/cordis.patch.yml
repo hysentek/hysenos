@@ -1,0 +1,5 @@
+# Một dòng duy nhất; cấu hình sửa ở trang plugin trong DeepSeek Harness, token nằm ở kho khoá.
+- insert:
+    - id: hysenos
+      name: hysenos
+      config: {}

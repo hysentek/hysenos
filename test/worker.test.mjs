@@ -54,7 +54,7 @@ test("wakeReason: được trả lời, bị yêu cầu sửa, bị sửa trong 
 test("chạy một lần cho mỗi task; thay đổi do chính lượt chạy không gọi lại", async () => {
   server.state.tasks = [task()];
   const prompts = [];
-  const { worker } = workerWith(async (_command, { prompt }) => {
+  const { worker } = workerWith(async ({ prompt }) => {
     prompts.push(prompt);
     Object.assign(server.state.tasks[0], { status: "doing", updated_at: "t2" });
     return { ok: true };

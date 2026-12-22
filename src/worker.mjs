@@ -14,7 +14,7 @@ const TICK_MS = 30_000;
 const LOST_MCP = "harness không nạp được tool HysenOS";
 const NO_TOOLS = "HYSENOS_KHONG_CO_TOOL";
 
-export const log = (message) => console.log(`${new Date().toISOString()} ${message}`);
+export const consoleLog = (message) => console.log(`${new Date().toISOString()} ${message}`);
 
 export function buildPrompt(task, reason) {
   return `Bạn là nhân sự số làm việc trong HysenOS qua các tool MCP của server "${SERVER_NAME}". Bạn đang chạy tự động, không có ai ngồi trả lời trong phiên này.
@@ -143,9 +143,20 @@ export function lock() {
   throw new Error("Không khoá được worker.lock.");
 }
 
-export function createWorker({ config, settings, state, signal, execute = runHarness }) {
+/** Cách làm một lượt mặc định: gọi lệnh của harness, ghi nhật ký ra file. */
+function commandExecutor(settings) {
   const harness = settings.command ? null : findHarness(settings.harness);
-  const commandOf = () => (harness ? harness.worker.command(settings) : [settings.command, settings.args ?? []]);
+  return async ({ task, prompt, timeoutMs, signal }) => {
+    mkdirSync(join(home(), "logs"), { recursive: true, mode: 0o700 });
+    const logFile = join(home(), "logs", `${task.id.replace(/\W/g, "")}-${Date.now()}.log`);
+    const command = harness ? harness.worker.command(settings) : [settings.command, settings.args ?? []];
+    const result = await runHarness(command, { prompt, cwd: settings.cwd ?? join(home(), "workspace"), logFile, fatal: harness?.worker.fatal, timeoutMs, signal });
+    return { ...result, where: logFile };
+  };
+}
+
+/** execute nhận { task, reason, prompt, timeoutMs, signal }, trả { ok, why, where }. */
+export function createWorker({ config, settings, state, signal, execute = commandExecutor(settings), log = consoleLog }) {
   const wakes = new Map();
   let active = null;
   let again = false;
@@ -156,16 +167,8 @@ export function createWorker({ config, settings, state, signal, execute = runHar
     state.tasks[task.id] = { running: true, attempts, started_at, updated_at: task.updated_at };
     state.save();
     log(`▶ ${task.id} ${JSON.stringify(task.title)}: ${reason}`);
-    mkdirSync(join(home(), "logs"), { recursive: true, mode: 0o700 });
-    const logFile = join(home(), "logs", `${task.id.replace(/\W/g, "")}-${Date.now()}.log`);
-    const result = await execute(commandOf(), {
-      prompt: buildPrompt(task, reason),
-      cwd: settings.cwd ?? join(home(), "workspace"),
-      logFile,
-      fatal: harness?.worker.fatal,
-      timeoutMs: (settings.timeout_minutes ?? 30) * 60_000,
-      signal,
-    });
+    const result = await execute({ task, reason, prompt: buildPrompt(task, reason), timeoutMs: (settings.timeout_minutes ?? 30) * 60_000, signal });
+    const where = result.where ? `. Nhật ký: ${result.where}` : "";
     if (signal.aborted) return; // giữ running=true để lần khởi động sau làm tiếp
     let after = null;
     if (result.ok) {
@@ -174,11 +177,11 @@ export function createWorker({ config, settings, state, signal, execute = runHar
       // Chưa đọc lại được thì lấy mốc ở lượt đối chiếu sau, để thay đổi do chính lượt chạy này gây ra không gọi lại harness.
       state.tasks[task.id] = after ? { started_at, updated_at: after.updated_at } : { started_at, rebase: true };
     } else if (attempts <= RETRY_MS.length) {
-      log(`✗ ${task.id} lỗi (${result.why}), thử lại sau ${RETRY_MS[attempts - 1] / 60_000} phút. Nhật ký: ${logFile}`);
+      log(`✗ ${task.id} lỗi (${result.why}), thử lại sau ${RETRY_MS[attempts - 1] / 60_000} phút${where}`);
       state.tasks[task.id] = { attempts, retry_at: Date.now() + RETRY_MS[attempts - 1], updated_at: task.updated_at };
     } else {
-      log(`✗ ${task.id} lỗi ${attempts} lần (${result.why}), dừng thử. Nhật ký: ${logFile}`);
-      await commentTask(config, task.id, `Tôi chưa xử lý được task này: chương trình chạy bị lỗi ${attempts} lần. Người phụ trách vui lòng xem nhật ký worker trên máy của tôi. Khi task được cập nhật, tôi sẽ thử lại.`)
+      log(`✗ ${task.id} lỗi ${attempts} lần (${result.why}), dừng thử${where}`);
+      await commentTask(config, task.id, `Tôi chưa xử lý được task này: chương trình chạy bị lỗi ${attempts} lần. Người phụ trách vui lòng xem lại lượt chạy trên máy của tôi. Khi task được cập nhật, tôi sẽ thử lại.`)
         .catch((err) => log(`Không bình luận được vào task: ${err.message}`));
       after = await getTask(config, task.id).catch(() => null);
       state.tasks[task.id] = { gave_up: true, updated_at: after?.updated_at ?? task.updated_at };
@@ -229,12 +232,12 @@ export function createWorker({ config, settings, state, signal, execute = runHar
   return { sync, onEvent, retryDue };
 }
 
-export async function startWorker({ config, settings, once = false, signal }) {
+export async function startWorker({ config, settings, once = false, signal, execute, log = consoleLog }) {
   const unlock = lock();
   try {
     const state = loadState();
     const cursor = cursorOf(state);
-    const worker = createWorker({ config, settings, state, signal });
+    const worker = createWorker({ config, settings, state, signal, execute, log });
     const safeSync = () => worker.sync().catch((err) => {
       if (err.status === 401 || err.status === 403) throw err;
       log(`Tạm lỗi: ${err.message}`);

@@ -33,6 +33,16 @@ Cần Node.js 22 trở lên. Bản mới nhất chưa phát hành: `npx github:h
 
 Cài nhiều harness một lượt: `npx hysenos install claude-code deepseek-harness`. Harness khác hỗ trợ MCP qua HTTP: `npx hysenos config` in đoạn JSON để dán tay.
 
+## Plugin cho DeepSeek Harness
+
+Dùng `dsh web` thì cài plugin để cấu hình và xem agent làm việc ngay trong giao diện. Vẫn là gói `hysenos` này:
+
+```bash
+dsh plugin --profile web add hysenos
+```
+
+Khởi động lại `dsh web`, mở **Plugins → HysenOS**, dán token rồi lưu. Hướng dẫn đầy đủ: [docs/dsh-plugin.md](https://github.com/hysentek/hysenos/blob/main/docs/dsh-plugin.md).
+
 ## Cho nhân sự số tự nhận task
 
 ```bash
@@ -89,7 +99,7 @@ DeepSeek Harness dùng `DSH_HOME`, Codex dùng `CODEX_HOME`. Mỗi token chỉ g
 npm run check && npm test
 ```
 
-Không có thư viện ngoài. Mỗi harness là một adapter trong `src/harness/`: thêm harness mới là thêm một adapter với `install`, `uninstall`, `check` và (nếu chạy được không giao diện) `worker`.
+Không có thư viện ngoài. Plugin DeepSeek Harness nằm trong `dsh/`, dùng chung phần nhận task với CLI. Mỗi harness là một adapter trong `src/harness/`: thêm harness mới là thêm một adapter với `install`, `uninstall`, `check` và (nếu chạy được không giao diện) `worker`.
 
 Phát hành: tăng `version` trong `package.json`, đẩy tag `vX.Y.Z`.
 

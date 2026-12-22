@@ -17,6 +17,9 @@ function patchFiles() {
   return readdirSync(root).map((name) => join(root, name, "cordis.patch.yml")).filter(existsSync);
 }
 
+/** Profile đã cài plugin hysenos thì plugin tự lo MCP; thêm patch nữa sẽ trùng tên server. */
+const hasPlugin = (file) => Boolean(JSON.parse(readText(join(dirname(file), "package.json")) ?? "{}").dependencies?.hysenos);
+
 /** headless: chạy một việc rồi thoát, nên không nối được MCP là hỏng luôn thay vì âm thầm chạy thiếu tool. */
 export const patchBlock = (config, headless) => `- insert:
     - id: hysenos-mcp
@@ -62,7 +65,7 @@ export default {
     }
     const files = patchFiles();
     if (files.length === 0) throw new Error(`Không thấy profile nào trong ${join(dshHome(), "profiles")}. Chạy \`dsh web\` một lần rồi cài lại.`);
-    const updates = files.map((file) => {
+    const updates = files.filter((file) => !hasPlugin(file)).map((file) => {
       try {
         return [file, addPatch(readText(file), config, basename(dirname(file)) === "headless")];
       } catch (err) {
@@ -83,7 +86,7 @@ export default {
   },
   check() {
     const files = patchFiles();
-    const ready = files.filter((file) => readText(file).includes("hysenos-mcp"));
+    const ready = files.filter((file) => hasPlugin(file) || readText(file).includes("hysenos-mcp"));
     return { ok: ready.length > 0 && (readText(envPath()) ?? "").includes(TOKEN_REF), detail: `${ready.length}/${files.length} profile đã cấu hình` };
   },
   worker: {
