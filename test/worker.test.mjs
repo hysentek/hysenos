@@ -135,6 +135,10 @@ test("khoá: chặn worker thứ hai, tự bỏ khoá cũ của tiến trình đ
   const path = join(process.env.HYSENOS_HOME, "worker.lock");
   writeFileSync(path, String(process.ppid));
   assert.throws(lock, /Worker khác đang chạy/);
+  if (process.platform === "linux") {
+    writeFileSync(path, `${process.ppid} 1`); // PID còn sống nhưng là tiến trình khác, như sau khi container khởi động lại
+    lock()();
+  }
   writeFileSync(path, "99999999");
   lock()();
   assert.equal(existsSync(path), false);

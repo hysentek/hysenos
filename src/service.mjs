@@ -67,11 +67,17 @@ const backends = {
   },
 };
 
-export const backend = () => backends[process.platform] ?? null;
+/** Trình quản lý service dùng được trên máy này; container thường không có systemd. */
+export function backend() {
+  const service = backends[process.platform];
+  if (!service) return null;
+  if (process.platform === "linux" && run("systemctl", ["--user", "show-environment"]).code !== 0) return null;
+  return service;
+}
 
 export function startService() {
   const service = backend();
-  if (!service) throw new Error('Hệ điều hành này chưa hỗ trợ chạy nền tự động. Chạy "npx hysenos worker" trong một terminal.');
+  if (!service) return null;
   writePrivate(service.file(), service.content());
   for (const [command, args] of service.start()) {
     const result = run(command, args);

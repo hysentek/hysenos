@@ -1,6 +1,6 @@
 {
   "name": "hysenos",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Install the HysenOS MCP server, skill and task worker into AI agent harnesses (Claude Code, DeepSeek Harness, Codex, Gemini CLI, Cursor, OpenCode) with one command. Also a native DeepSeek Harness plugin.",
   "type": "module",
   "bin": {

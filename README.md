@@ -54,11 +54,15 @@ npx hysenos install claude-code --mode websocket
 | `--mode websocket` | Giữ một kết nối, HysenOS đẩy việc tới ngay | Máy chạy liên tục (khuyên dùng) |
 | `--mode polling --interval 60` | Hỏi HysenOS theo chu kỳ (giây) | Mạng chặn WebSocket, hoặc không cần nhận ngay |
 
-Worker chạy nền bằng systemd (Linux) hoặc launchd (macOS). Trên Windows, chạy `npx hysenos worker --mode websocket` trong một terminal. Muốn tự đặt lịch bằng cron thì dùng `npx hysenos worker --once`.
+Worker chạy nền bằng systemd (Linux) hoặc launchd (macOS). Trong container hoặc trên Windows, không có trình quản lý service nên worker chạy luôn trong tiến trình của lệnh cài; giữ tiến trình đó chạy. Muốn tự đặt lịch bằng cron thì dùng `npx hysenos worker --once`.
 
 Với mỗi task được giao, worker gọi harness ở chế độ không giao diện để đọc task, làm, rồi bàn giao kết quả. Worker cũng gọi lại harness khi người nghiệm thu yêu cầu sửa, khi câu hỏi được trả lời, hoặc khi người khác sửa task. Việc làm lần lượt, mỗi lượt tối đa 30 phút (`--timeout`). Lượt nào lỗi thì thử lại 2 lần, vẫn lỗi thì để lại bình luận trong task.
 
 Mỗi lượt chạy tốn token model của harness. Khoá model phải nằm trong cấu hình của harness, vì service chạy nền không đọc biến môi trường trong shell của bạn.
+
+### Trong container
+
+Mỗi nhân sự số một container, chạy lệnh cài làm tiến trình chính. Dockerfile mẫu và cách chạy: [docs/container.md](https://github.com/hysentek/hysenos/blob/main/docs/container.md).
 
 ## Lệnh
 

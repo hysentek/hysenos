@@ -8,7 +8,7 @@ import { appDir, checkToken, configPath, DEFAULT_URL, home, loadConfig, maskToke
 import { pollEvents, sleep, websocketFeed } from "./feed.mjs";
 import { findHarness, HARNESSES } from "./harness/index.mjs";
 import { backend, startService, stopService } from "./service.mjs";
-import { cursorOf, startWorker } from "./worker.mjs";
+import { cursorOf, startWorker, workerPid } from "./worker.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const VERSION = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version;
@@ -184,11 +184,13 @@ async function install(names, options) {
     const answer = await ask("Tự nhận và làm task được giao (chạy nền)?\n  1) Không, chỉ cài tool  2) WebSocket (nhận ngay)  3) Polling (hỏi định kỳ)\nChọn [1]: ");
     mode = { 2: "websocket", 3: "polling" }[answer] ?? "none";
   }
-  if (mode && mode !== "none") await service(["start"], { ...options, mode, harness: options.harness ?? ids.find((id) => findHarness(id).worker) });
+  const start = mode && mode !== "none";
+  if (start) enableWorker({ ...options, mode, harness: options.harness ?? ids.find((id) => findHarness(id).worker) });
   else if (saved?.worker && backend()?.running()) startService(); // nạp token mới cho worker đang chạy
 
   for (const note of new Set(notes)) console.log(`→ ${note}`);
   console.log('→ Thử ngay trong harness: "liệt kê việc của tôi trong HysenOS".');
+  if (start) await launchWorker();
 }
 
 async function login(options) {
@@ -235,8 +237,8 @@ async function doctor() {
     line(existsSync(join(harness.skillsDir(), "hysenos", "SKILL.md")), `${harness.title}: skill hysenos`);
   }
   if (config.worker) {
-    const running = backend()?.running() ?? false;
-    line(running, `Worker nền (${config.worker.mode}, ${config.worker.command ?? config.worker.harness}): ${running ? "đang chạy" : "không chạy"}`);
+    const running = workerPid() !== null;
+    line(running, `Worker (${config.worker.mode}, ${config.worker.command ?? config.worker.harness}): ${running ? "đang chạy" : "không chạy"}`);
   } else console.log("- Worker nền: chưa bật (npx hysenos service start --mode websocket)");
   return bad === 0 ? 0 : 1;
 }
@@ -265,11 +267,25 @@ async function service([action], options) {
     return;
   }
   if (action !== "start") throw new Error("Dùng: npx hysenos service start | stop");
+  enableWorker(options);
+  await launchWorker();
+}
+
+function enableWorker(options) {
   const config = requireConfig();
   config.worker = workerSettings(config.worker, options, config.harnesses);
   installApp();
   saveConfig(config);
+}
+
+/** Bật service nền; máy không có trình quản lý service (container, Windows) thì chạy luôn trong tiến trình này. */
+async function launchWorker() {
+  const config = requireConfig();
   const started = startService();
+  if (!started) {
+    console.log("✓ Không có trình quản lý service (container hoặc Windows) nên worker chạy ngay tại đây. Giữ tiến trình này chạy.");
+    return worker({});
+  }
   console.log(`✓ Worker nền đã bật: ${config.worker.mode}, dùng ${config.worker.command ?? config.worker.harness}. Task giao cho tài khoản này sẽ được tự làm.`);
   console.log(`→ Xem nhật ký: ${started.logs()}`);
   if (started.note) console.log(`→ ${started.note}`);

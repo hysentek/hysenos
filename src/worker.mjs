@@ -123,21 +123,34 @@ export function runHarness([command, args], { prompt, cwd, logFile, timeoutMs, s
   });
 }
 
+/** Thời điểm bắt đầu của tiến trình (Linux). Sau khi container khởi động lại, số PID cũ có thể thuộc tiến trình khác. */
+function startTime(pid) {
+  try { return readFileSync(`/proc/${pid}/stat`, "utf8").split(") ").at(-1).split(" ")[19]; } catch { return ""; }
+}
+
+const lockPath = () => join(home(), "worker.lock");
+
+/** PID của worker đang giữ khoá, hoặc null khi không có hay khoá là của tiến trình đã chết. */
+export function workerPid() {
+  const [pidText, started = ""] = (readText(lockPath()) ?? "").split(" ");
+  const pid = Number(pidText);
+  if (!(pid > 0) || pid === process.pid) return null;
+  try { process.kill(pid, 0); } catch (err) { if (err.code !== "EPERM") return null; }
+  return started === "" || started === startTime(pid) ? pid : null;
+}
+
 /** Chỉ cho một worker chạy trên cùng thư mục cấu hình, tránh làm một task hai lần. */
 export function lock() {
   mkdirSync(home(), { recursive: true, mode: 0o700 });
-  const path = join(home(), "worker.lock");
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      writeFileSync(path, String(process.pid), { flag: "wx" });
-      return () => { try { unlinkSync(path); } catch { /* đã xoá */ } };
+      writeFileSync(lockPath(), `${process.pid} ${startTime(process.pid)}`, { flag: "wx" });
+      return () => { try { unlinkSync(lockPath()); } catch { /* đã xoá */ } };
     } catch (err) {
       if (err.code !== "EEXIST") throw err;
-      const pid = Number(readFileSync(path, "utf8"));
-      let alive = pid > 0 && pid !== process.pid;
-      if (alive) { try { process.kill(pid, 0); } catch (e) { alive = e.code === "EPERM"; } }
-      if (alive) throw new Error(`Worker khác đang chạy (PID ${pid}).`);
-      unlinkSync(path);
+      const pid = workerPid();
+      if (pid !== null) throw new Error(`Worker khác đang chạy (PID ${pid}).`);
+      unlinkSync(lockPath());
     }
   }
   throw new Error("Không khoá được worker.lock.");
