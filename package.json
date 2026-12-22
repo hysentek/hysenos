@@ -1,0 +1,20 @@
+{
+  "name": "hysenos",
+  "version": "0.1.0",
+  "description": "Install the HysenOS MCP server, skill and task worker into AI agent harnesses (Claude Code, DeepSeek Harness, Codex, Gemini CLI, Cursor, OpenCode) with one command.",
+  "type": "module",
+  "bin": { "hysenos": "bin/hysenos.mjs" },
+  "files": ["bin", "src", "skills", "README.md", "LICENSE"],
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\"",
+    "check": "node scripts/check.mjs",
+    "prepublishOnly": "npm run check && npm test"
+  },
+  "repository": { "type": "git", "url": "git+https://github.com/hysentek/hysenos.git" },
+  "homepage": "https://github.com/hysentek/hysenos#readme",
+  "bugs": "https://github.com/hysentek/hysenos/issues",
+  "keywords": ["hysenos", "mcp", "claude-code", "deepseek-harness", "codex", "ai-agent", "skill"],
+  "license": "MIT",
+  "publishConfig": { "access": "public" }
+}
