@@ -18,7 +18,7 @@ Lệnh sẽ hỏi token (Personal Access Token, tạo trong HysenOS: bấm ảnh
 - **Skill** `hysenos`: dạy agent cách làm việc trong HysenOS (nhận task, hỏi lại, nộp kết quả, chờ duyệt).
 - **Worker** (tuỳ chọn): tự nhận task được giao và gọi harness làm.
 
-Cần Node.js 22 trở lên. Chưa có gói trên npm thì cài thẳng từ GitHub: `npx github:hysentek/hysenos install claude-code`.
+Cần Node.js 22 trở lên. Bản mới nhất chưa phát hành: `npx github:hysentek/hysenos install claude-code`.
 
 ## Harness hỗ trợ
 
