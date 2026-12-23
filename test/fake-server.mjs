@@ -2,10 +2,11 @@
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 
+export const ME = { id: "usr_me", type: "user", handle: "robo", display_name: "Robo", digital_worker: true };
 export const TOKEN = "hys_pat_test1234";
 
 export async function fakeHysenOS() {
-  const state = { tasks: [], events: [], comments: [], received: [], sockets: new Set(), rejectWith: null };
+  const state = { tasks: [], events: [], comments: [], channels: [], messages: {}, reads: [], mails: [], deny: new Set(), received: [], sockets: new Set(), rejectWith: null };
   const server = createServer(async (req, res) => {
     const send = (code, body) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
     if (req.headers.authorization !== `Bearer ${TOKEN}`) return send(401, { error: { message: "no" } });
@@ -20,6 +21,21 @@ export async function fakeHysenOS() {
       const since = Number(url.searchParams.get("since_seq"));
       const items = state.events.filter((event) => event.seq > since);
       return send(200, { items, next_cursor: null, last_seq: items.at(-1)?.seq ?? since });
+    }
+    const [, area, chanId, action] = /^\/api\/(chat|mail)\/(?:channels|mailboxes|threads)\/?([^/]*)\/?(.*)$/.exec(url.pathname) ?? [];
+    if (area && state.deny.has(area)) return send(403, { error: { message: "no" } });
+    if (area === "chat") {
+      if (!chanId) return send(200, { items: state.channels.map((channel) => ({ last_read_seq: 0, ...channel, last_seq: state.messages[channel.id].at(-1)?.seq ?? 0 })), next_cursor: null });
+      if (action === "read") { state.reads.push([chanId, JSON.parse(body).seq]); return send(200, {}); }
+      if (req.method === "POST") return send(201, api.say(chanId, ME, JSON.parse(body).body));
+      return send(200, { items: state.messages[chanId].slice(-50), has_more: false });
+    }
+    if (area === "mail") {
+      if (url.pathname === "/api/mail/mailboxes") return send(200, { items: [{ id: "mbx_1", type: "private", my_access: { read: true } }, { id: "mbx_2", type: "shared", my_access: { read: true } }] });
+      if (action === "threads") return send(200, { items: chanId === "mbx_1" ? state.mails.filter((thread) => thread.unread) : [{ id: "shared", last_message_at: "9" }], next_cursor: null });
+      const thread = state.mails.find((item) => item.id === chanId);
+      if (req.method === "PATCH") thread.unread = !JSON.parse(body).read;
+      return send(200, thread);
     }
     if (taskId && url.pathname.endsWith("/comments")) { state.comments.push(JSON.parse(body).body); return send(201, {}); }
     if (taskId) return send(200, state.tasks.find((task) => task.id === taskId));
@@ -50,7 +66,15 @@ export async function fakeHysenOS() {
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
 
-  return {
+  const api = {
+    /** Thêm một tin vào kênh, phát sự kiện như server thật. */
+    say(channel, sender, body, extra = {}) {
+      const list = (state.messages[channel] ??= []);
+      const message = { id: `msg_${channel}_${list.length + 1}`, channel_id: channel, seq: list.length + 1, kind: "chat", sender, body, mentions: [], created_at: new Date().toISOString(), ...extra };
+      list.push(message);
+      this.push({ type: "chat.message.created", payload: { message } });
+      return message;
+    },
     state,
     url: `http://127.0.0.1:${server.address().port}`,
     push(event) {
@@ -64,6 +88,7 @@ export async function fakeHysenOS() {
       server.close();
     },
   };
+  return api;
 }
 
 export async function until(check, ms = 5000) {

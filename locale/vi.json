@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "HysenOS",
-    "description": "Dùng task, chat, thư, Drive, duyệt và tri thức của HysenOS dưới dạng tool, và cho harness này tự nhận, tự làm task được giao.",
+    "description": "Dùng task, chat, thư, Drive, duyệt và tri thức của HysenOS dưới dạng tool, và cho harness này tự làm task được giao, trả lời tin nhắn và xử lý email.",
     "detail": "docs/dsh-detail.md"
   }
 }

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "HysenOS",
-    "description": "将 HysenOS 的任务、聊天、邮件、云盘、审批和知识库作为工具使用，并让本 Harness 自动领取并完成分配给其账号的任务。",
+    "description": "将 HysenOS 的任务、聊天、邮件、云盘、审批和知识库作为工具使用，并让本 Harness 自动完成分配给其账号的任务、回复聊天消息并处理邮件。",
     "detail": "docs/dsh-detail.md"
   }
 }

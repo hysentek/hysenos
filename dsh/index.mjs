@@ -1,5 +1,5 @@
-// Plugin HysenOS cho DeepSeek Harness: đăng ký MCP server, skill, và (nếu bật) tự làm task được giao.
-// Mỗi task chạy trong một phiên riêng, người dùng mở xem được trong giao diện.
+// Plugin HysenOS cho DeepSeek Harness: đăng ký MCP server, skill, và (nếu bật) tự xử lý task, tin nhắn, email mới.
+// Mỗi việc chạy trong một phiên riêng, người dùng mở xem được trong giao diện.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { setApprovalPolicy } from "@deepseek-ai/dsh-user-approval";
@@ -17,6 +17,8 @@ export const inject = ["credentials", "mcpManager", "skills", "sessionController
 export const Config = Schema.object({
   url: Schema.string().default(DEFAULT_URL).volatile(),
   mode: Schema.union(["off", "websocket", "polling"]).default("off").volatile(),
+  chat: Schema.boolean().default(true).volatile(),
+  mail: Schema.boolean().default(true).volatile(),
   intervalSeconds: Schema.number().step(1).min(15).default(60).volatile(),
   timeoutMinutes: Schema.number().step(1).min(1).default(30).volatile(),
   workspace: Schema.string().default("").volatile(),
@@ -69,7 +71,7 @@ export function apply(ctx, config) {
     const stored = await ctx.credentials.resolve(TOKEN_REF);
     if (mode === "off" || !stored) return;
     const stop = new AbortController();
-    const settings = { mode, interval_seconds: config.intervalSeconds.get(), timeout_minutes: config.timeoutMinutes.get(), command: "dsh" };
+    const settings = { mode, chat: config.chat.get(), mail: config.mail.get(), interval_seconds: config.intervalSeconds.get(), timeout_minutes: config.timeoutMinutes.get(), command: "dsh" };
     const cwd = config.workspace.get() || join(home(), "workspace");
     const log = (message) => logger.info(message);
     const done = (async () => {
@@ -80,7 +82,7 @@ export function apply(ctx, config) {
           account.principal = { id: me.principal.id };
           await startWorker({ config: account, settings, signal: stop.signal, log, execute: (job) => runInSession(ctx, { ...job, cwd, setApprovalPolicy }) });
         } catch (err) {
-          logger.warn(`Không nhận task được: ${err.message}`);
+          logger.warn(`Không nhận việc được: ${err.message}`);
           if (err.exitCode === 78) return; // token hỏng hoặc bị khoá: chờ người dùng đổi token hay cấu hình
           await sleep(30_000, stop.signal);
         }

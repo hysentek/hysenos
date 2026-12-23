@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { mcpUrl, SERVER_NAME } from "../config.mjs";
 import { run } from "../run.mjs";
 
+const claude = (allowed, args = []) => ["claude", ["-p", "--permission-mode", "dontAsk", "--allowedTools", allowed.join(","), ...args]];
+
 const remove = () => run("claude", ["mcp", "remove", SERVER_NAME, "--scope", "user"]);
 
 export default {
@@ -25,7 +27,8 @@ export default {
   },
   worker: {
     // dontAsk: tool nào không nằm trong danh sách cho phép thì bị từ chối, không treo chờ người bấm.
-    command: (settings) => ["claude", ["-p", "--permission-mode", "dontAsk",
-      "--allowedTools", [`mcp__${SERVER_NAME}`, "Skill(hysenos)", ...(settings.allow ?? [])].join(","), ...(settings.args ?? [])]],
+    command: (settings) => claude([`mcp__${SERVER_NAME}`, "Skill(hysenos)", ...(settings.allow ?? [])], settings.args),
+    // Chỉ đúng các tool HysenOS này, bỏ cả --allow và tham số riêng của người dùng. --tools "" tắt mọi tool có sẵn.
+    limited: (_settings, tools) => claude(tools.map((tool) => `mcp__${SERVER_NAME}__${tool}`), ["--tools", ""]),
   },
 };

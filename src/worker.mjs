@@ -1,25 +1,24 @@
-// Worker của nhân sự số: thấy task được giao thì gọi harness (không giao diện) để làm, từng việc một.
+// Worker của nhân sự số: có task, tin nhắn hoặc email mới thì gọi harness (không giao diện) để làm.
+// Hai làn chạy song song: chat một làn để trả lời nhanh, task và email một làn, mỗi làn từng việc một.
 import { spawn } from "node:child_process";
 import { mkdirSync, openSync, closeSync, readFileSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { commentTask, getTask, listOpenTasks } from "./api.mjs";
-import { home, SERVER_NAME } from "./config.mjs";
+import { home } from "./config.mjs";
 import { pollEvents, sleep, websocketFeed } from "./feed.mjs";
 import { readText, writePrivate } from "./files.mjs";
 import { findHarness } from "./harness/index.mjs";
+import { createInbox } from "./inbox.mjs";
+import { NO_TOOLS, PROMPT_GUARD, RETRY_MS } from "./prompt.mjs";
 
-const RETRY_MS = [60_000, 300_000]; // chờ trước lần thử 2 và 3
-const RECONCILE_MS = 300_000; // chế độ WebSocket vẫn đối chiếu lại danh sách task 5 phút một lần
+const RECONCILE_MS = 300_000; // chế độ WebSocket vẫn đối chiếu lại 5 phút một lần
 const TICK_MS = 30_000;
 const LOST_MCP = "harness không nạp được tool HysenOS";
-const NO_TOOLS = "HYSENOS_KHONG_CO_TOOL";
 
 export const consoleLog = (message) => console.log(`${new Date().toISOString()} ${message}`);
 
 export function buildPrompt(task, reason) {
-  return `Bạn là nhân sự số làm việc trong HysenOS qua các tool MCP của server "${SERVER_NAME}". Bạn đang chạy tự động, không có ai ngồi trả lời trong phiên này.
-
-Nếu phiên này không có tool nào của server "${SERVER_NAME}" thì dừng ngay và chỉ in đúng dòng "${NO_TOOLS}". Tuyệt đối không tìm token hay mật khẩu trên máy, không đọc file .env hoặc cấu hình của chương trình khác, không tự gọi API của HysenOS bằng lệnh.
+  return `${PROMPT_GUARD}
 
 Việc cần xử lý: task ${task.id}: ${JSON.stringify(task.title)}
 Lý do được gọi: ${reason}
@@ -38,7 +37,12 @@ export function loadState() {
   const path = join(home(), "state.json");
   let state = {};
   try { state = JSON.parse(readText(path) ?? "{}"); } catch { /* hỏng thì bắt đầu lại từ danh sách task */ }
-  return { last_seq: state.last_seq ?? null, tasks: state.tasks ?? {}, save() { writePrivate(path, JSON.stringify({ last_seq: this.last_seq, tasks: this.tasks }, null, 2)); } };
+  return {
+    last_seq: state.last_seq ?? null, tasks: state.tasks ?? {},
+    chat_ready: state.chat_ready ?? false, chats: state.chats ?? {}, // chats[kênh].seq: đã xử lý tới tin này
+    mail_since: state.mail_since ?? null, mails: state.mails ?? {}, // chỉ giữ luồng thư đang xử lý dở
+    save() { writePrivate(path, JSON.stringify(this, null, 2)); },
+  };
 }
 
 export const cursorOf = (state) => ({
@@ -159,20 +163,39 @@ export function lock() {
 /** Cách làm một lượt mặc định: gọi lệnh của harness, ghi nhật ký ra file. */
 function commandExecutor(settings) {
   const harness = settings.command ? null : findHarness(settings.harness);
-  return async ({ task, prompt, timeoutMs, signal }) => {
+  return async ({ id, prompt, tools, timeoutMs, signal }) => {
+    if (tools && !harness?.worker.limited) return { ok: false, skip: true, why: "harness này không giới hạn được tool khi đọc thư từ ngoài công ty, để người xem" };
     mkdirSync(join(home(), "logs"), { recursive: true, mode: 0o700 });
-    const logFile = join(home(), "logs", `${task.id.replace(/\W/g, "")}-${Date.now()}.log`);
-    const command = harness ? harness.worker.command(settings) : [settings.command, settings.args ?? []];
+    const logFile = join(home(), "logs", `${id.replace(/\W/g, "")}-${Date.now()}.log`);
+    const command = harness ? (tools ? harness.worker.limited(settings, tools) : harness.worker.command(settings)) : [settings.command, settings.args ?? []];
     const result = await runHarness(command, { prompt, cwd: settings.cwd ?? join(home(), "workspace"), logFile, fatal: harness?.worker.fatal, timeoutMs, signal });
     return { ...result, where: logFile };
   };
 }
 
-/** execute nhận { task, reason, prompt, timeoutMs, signal }, trả { ok, why, where }. */
-export function createWorker({ config, settings, state, signal, execute = commandExecutor(settings), log = consoleLog }) {
-  const wakes = new Map();
+/** Một làn việc: gọi lúc đang chạy thì chạy thêm một lượt sau đó. */
+function lane(pass, signal) {
   let active = null;
   let again = false;
+  return () => {
+    again = true;
+    active ??= (async () => {
+      try {
+        while (again && !signal.aborted) {
+          again = false;
+          await pass();
+        }
+      } finally {
+        active = null;
+      }
+    })();
+    return active;
+  };
+}
+
+/** execute nhận { id, title, prompt, tools?, timeoutMs, signal }, trả { ok, why, where }. */
+export function createWorker({ config, settings, state, signal, execute = commandExecutor(settings), log = consoleLog, onChatRun = () => {} }) {
+  const wakes = new Map();
 
   async function runTask(task, reason) {
     const attempts = (state.tasks[task.id]?.attempts ?? 0) + 1;
@@ -180,7 +203,7 @@ export function createWorker({ config, settings, state, signal, execute = comman
     state.tasks[task.id] = { running: true, attempts, started_at, updated_at: task.updated_at };
     state.save();
     log(`▶ ${task.id} ${JSON.stringify(task.title)}: ${reason}`);
-    const result = await execute({ task, reason, prompt: buildPrompt(task, reason), timeoutMs: (settings.timeout_minutes ?? 30) * 60_000, signal });
+    const result = await execute({ id: task.id, title: task.title, prompt: buildPrompt(task, reason), timeoutMs: (settings.timeout_minutes ?? 30) * 60_000, signal });
     const where = result.where ? `. Nhật ký: ${result.where}` : "";
     if (signal.aborted) return; // giữ running=true để lần khởi động sau làm tiếp
     let after = null;
@@ -218,82 +241,86 @@ export function createWorker({ config, settings, state, signal, execute = comman
     state.save();
   }
 
-  /** Đối chiếu danh sách task; gọi lúc đang chạy thì chạy thêm một lượt sau đó. */
-  function sync() {
-    again = true;
-    active ??= (async () => {
-      try {
-        while (again && !signal.aborted) {
-          again = false;
-          await pass();
-        }
-      } finally {
-        active = null;
-      }
-    })();
-    return active;
-  }
+  const inbox = createInbox({ config, settings, state, signal, execute, log });
+  const work = lane(async () => { await pass(); await inbox.mailPass(); }, signal);
+  // Trả lời chat có thể vừa tạo task cho chính mình; loại đó không phát sự kiện nên phải tự xem lại.
+  const chat = lane(async () => { if (await inbox.chatPass()) onChatRun(); }, signal);
 
   function onEvent(event) {
     const wake = wakeReason(event, { records: state.tasks, selfId: config.principal?.id });
     if (wake) wakes.set(wake.id, wake.reason);
-    return wake !== null || event.type.startsWith("task.");
+    if (wake !== null || event.type.startsWith("task.")) return "work";
+    return { chat: "chat", mail: "work" }[inbox.laneOf(event)] ?? null;
   }
 
-  const retryDue = () => Object.values(state.tasks).some((record) => record.retry_at && Date.now() >= record.retry_at);
+  const taskDue = () => Object.values(state.tasks).some((record) => record.retry_at && Date.now() >= record.retry_at);
 
-  return { sync, onEvent, retryDue };
+  /** sync: làn task và email; syncChat: làn chat. onEvent trả làn cần chạy hoặc null. */
+  return { sync: work, syncChat: chat, onEvent, due: { work: () => taskDue() || inbox.mailDue(), chat: inbox.chatDue } };
 }
 
-export async function startWorker({ config, settings, once = false, signal, execute, log = consoleLog }) {
+export async function startWorker({ config, settings, once = false, signal: outer, execute, log = consoleLog }) {
   const unlock = lock();
+  const closing = new AbortController(); // lỗi hẳn ở một làn thì đóng cả kết nối và làn còn lại
+  const signal = AbortSignal.any([outer, closing.signal]);
   try {
     const state = loadState();
     const cursor = cursorOf(state);
-    const worker = createWorker({ config, settings, state, signal, execute, log });
-    const safeSync = () => worker.sync().catch((err) => {
-      if (err.status === 401 || err.status === 403) throw err;
-      log(`Tạm lỗi: ${err.message}`);
-    });
+    const worker = createWorker({ config, settings, state, signal, execute, log, onChatRun: () => kick("work") });
+    const lanes = { work: worker.sync, chat: worker.syncChat };
+    const lastSync = { work: 0, chat: 0 };
     const interval = settings.interval_seconds ?? 60;
+    let fail;
+    const failed = new Promise((_, reject) => { fail = reject; });
+    failed.catch(() => {}); // chế độ once không chờ promise này
+    const isFatal = (err) => err.status === 401 || err.status === 403;
+    function kick(name) {
+      if (once) return;
+      lastSync[name] = Date.now();
+      lanes[name]().catch((err) => { isFatal(err) ? fail(err) : log(`Tạm lỗi: ${err.message}`); });
+    }
 
-    if (once || settings.mode === "polling") {
-      log(once ? "Kiểm tra task một lượt." : `Kiểm tra task mỗi ${interval} giây.`);
-      do {
-        try {
-          await pollEvents({ config, cursor, onEvent: worker.onEvent });
-          await worker.sync();
-        } catch (err) {
-          if (once || err.status === 401 || err.status === 403) throw err;
-          log(`Tạm lỗi: ${err.message}`);
-        }
-        if (!once) await sleep(interval * 1000, signal);
-      } while (!once && !signal.aborted);
+    if (once) {
+      log("Kiểm tra một lượt.");
+      await pollEvents({ config, cursor, onEvent: worker.onEvent });
+      await lanes.chat(); // chat trước: task mà nó tạo ra được làm luôn trong lượt này
+      await lanes.work();
       return;
     }
 
-    let fail;
-    const failed = new Promise((_, reject) => { fail = reject; });
-    let lastSync = 0;
-    const kick = () => {
-      lastSync = Date.now();
-      safeSync().catch(fail);
-    };
-    const timer = setInterval(() => {
-      if (worker.retryDue() || Date.now() - lastSync >= RECONCILE_MS) kick();
-    }, TICK_MS);
-    try {
-      await Promise.race([failed, websocketFeed({
-        config, cursor, signal,
-        onReady: () => { log("Đã nối WebSocket, đang chờ task."); kick(); },
-        onDown: (code, seconds) => log(`Mất kết nối (${code}), nối lại sau ${Math.round(seconds)} giây.`),
-        onEvent: (event) => { if (worker.onEvent(event)) kick(); },
-      })]);
-      await worker.sync().catch(() => {});
-    } finally {
-      clearInterval(timer);
+    if (settings.mode === "polling") {
+      log(`Kiểm tra mỗi ${interval} giây.`);
+      const loop = async () => {
+        while (!signal.aborted) {
+          try {
+            await pollEvents({ config, cursor, onEvent: worker.onEvent });
+            for (const name of Object.keys(lanes)) kick(name);
+          } catch (err) {
+            if (isFatal(err)) throw err;
+            log(`Tạm lỗi: ${err.message}`);
+          }
+          await sleep(interval * 1000, signal);
+        }
+      };
+      await Promise.race([failed, loop()]);
+    } else {
+      const timer = setInterval(() => {
+        for (const name of Object.keys(lanes)) if (worker.due[name]() || Date.now() - lastSync[name] >= RECONCILE_MS) kick(name);
+      }, TICK_MS);
+      try {
+        await Promise.race([failed, websocketFeed({
+          config, cursor, signal,
+          onReady: () => { log("Đã nối WebSocket, đang chờ việc."); for (const name of Object.keys(lanes)) kick(name); },
+          onDown: (code, seconds) => log(`Mất kết nối (${code}), nối lại sau ${Math.round(seconds)} giây.`),
+          onEvent: (event) => { const name = worker.onEvent(event); if (name) kick(name); },
+        })]);
+      } finally {
+        clearInterval(timer);
+      }
     }
+    await Promise.all(Object.values(lanes).map((run) => run().catch(() => {}))); // chờ lượt đang chạy dừng hẳn
   } finally {
+    closing.abort();
     unlock();
   }
 }

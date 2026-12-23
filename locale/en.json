@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "HysenOS",
-    "description": "Use HysenOS tasks, chat, mail, Drive, approvals and knowledge as tools, and let this harness pick up and complete the tasks assigned to its account.",
+    "description": "Use HysenOS tasks, chat, mail, Drive, approvals and knowledge as tools, and let this harness complete assigned tasks, answer chat messages and handle email for its account.",
     "detail": "docs/dsh-detail.md"
   }
 }
