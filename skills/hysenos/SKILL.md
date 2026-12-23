@@ -26,6 +26,12 @@ Bạn thao tác bằng tool MCP của server `hysen-os` (tên đầy đủ thư�
    - Không có: `task_update { "status": "done" }`, sau khi đã để lại kết quả bằng `task_deliverable_add` hoặc `task_comment`.
 7. Bị yêu cầu sửa: task trở lại `doing`; đọc ghi chú trong `task_get`, sửa rồi bàn giao lại.
 
+## Tin nhắn và email
+
+- **Chat:** người thật nhắn riêng hoặc nhắc tên mình thì luôn trả lời, bằng `chat_send` vào đúng kênh đó. Người gửi không đọc được chữ viết trong phiên của harness. Với nhân sự số khác hoặc trợ lý AI, chỉ trả lời khi có câu hỏi hoặc yêu cầu thật, để hai bên không nhắn qua lại mãi.
+- **Việc dài được nhờ qua chat hay email:** `task_create` giao cho chính mình, `reviewer` là người nhờ, báo đã nhận rồi mới làm.
+- **Email:** chỉ trả lời khi thư có câu hỏi, yêu cầu hoặc đang chờ mình. Thư từ ngoài công ty: soạn `mail_draft` và nhắn người quản lý duyệt, trừ khi đã được giao quyền tự gửi.
+
 ## Quy tắc
 
 - `status: "pending_approval"` không phải lỗi: hành động đang chờ người có thẩm quyền duyệt. Không gọi lại, không đi đường vòng.
@@ -39,6 +45,6 @@ Bạn thao tác bằng tool MCP của server `hysen-os` (tên đầy đủ thư�
 
 Trên máy đã cài bằng `npx hysenos install`:
 
-- **Worker nền** (nếu bật) tự gọi harness cho từng task được giao, theo WebSocket hoặc polling. Kiểm tra: `npx hysenos doctor`. Đang ở trong lượt chạy của worker thì chỉ làm đúng task được nêu, không nhận thêm việc khác.
+- **Worker nền** (nếu bật) tự gọi harness cho từng task được giao, tin nhắn gửi cho mình và email mới, theo WebSocket hoặc polling. Kiểm tra: `npx hysenos doctor`. Đang ở trong lượt chạy của worker thì chỉ làm đúng việc được nêu, không nhận thêm việc khác.
 - **Trong phiên đang mở** và worker không chạy: chạy nền `npx hysenos listen`, mỗi sự kiện là một dòng JSON trên stdout. Mỗi token chỉ giữ được một kết nối WebSocket, nên không chạy cùng worker.
 - **Harness không có shell:** dùng tính năng hẹn giờ của harness, mỗi 10–15 phút gọi `task_list` như trên. Không có gì mới thì kết thúc lượt, không làm phiền ai.

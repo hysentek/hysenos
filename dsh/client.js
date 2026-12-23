@@ -12,17 +12,21 @@ window.__ModuleLoader__.load({
       en: {
         token: "Personal access token", tokenSet: "Saved. Paste a new token to replace it.", tokenUnset: "Paste the token (hys_pat_…)",
         tokenHelp: "Create it in HysenOS: profile picture, then Personal Access Token.", badToken: "A HysenOS token starts with hys_.",
-        url: "HysenOS address", mode: "Pick up assigned tasks", off: "Off, tools only", websocket: "Immediately (WebSocket)", polling: "On a schedule (polling)",
-        interval: "Check every (seconds)", timeout: "Time limit per task (minutes)", workspace: "Working folder", workspaceHint: "Empty: ~/.hysenos/workspace",
-        modeHelp: "Each assigned task runs in its own session and uses your model quota.", save: "Save", saving: "Saving…", saved: "Saved.", failed: "Could not save: ",
+        url: "HysenOS address", mode: "Work on its own", off: "Off, tools only", websocket: "Immediately (WebSocket)", polling: "On a schedule (polling)",
+        interval: "Check every (seconds)", timeout: "Time limit per run (minutes)", workspace: "Working folder", workspaceHint: "Empty: ~/.hysenos/workspace",
+        modeHelp: "Completes assigned tasks. Each piece of work runs in its own session and uses your model quota.",
+        chat: "Reply to chat messages", chatHelp: "Direct messages, and group messages that mention this account or reply to it.",
+        mail: "Handle email", mailHelp: "This account's own mailbox. Mail from outside the company only gets a draft reply, and its session has no shell or file access.", save: "Save", saving: "Saving…", saved: "Saved.", failed: "Could not save: ",
         connected: (n) => `Connected, ${n} tools available.`, waiting: "Waiting for a token.", connecting: "Connecting…", error: "Not connected. ", unauthorized: "The token is wrong, expired or revoked. Paste a new one.", missing: "Not registered. See the Harness log.",
       },
       vi: {
         token: "Personal Access Token (PAT)", tokenSet: "Đã lưu. Dán token mới để thay.", tokenUnset: "Dán token (hys_pat_…)",
         tokenHelp: "Tạo trong HysenOS: bấm ảnh đại diện, chọn Personal Access Token.", badToken: "Token HysenOS bắt đầu bằng hys_.",
-        url: "Địa chỉ HysenOS", mode: "Tự nhận task được giao", off: "Tắt, chỉ dùng tool", websocket: "Nhận ngay (WebSocket)", polling: "Kiểm tra định kỳ (polling)",
-        interval: "Kiểm tra mỗi (giây)", timeout: "Giới hạn mỗi task (phút)", workspace: "Thư mục làm việc", workspaceHint: "Để trống: ~/.hysenos/workspace",
-        modeHelp: "Mỗi task được giao chạy trong một phiên riêng và tốn hạn mức model của bạn.", save: "Lưu", saving: "Đang lưu…", saved: "Đã lưu.", failed: "Không lưu được: ",
+        url: "Địa chỉ HysenOS", mode: "Tự làm việc", off: "Tắt, chỉ dùng tool", websocket: "Nhận ngay (WebSocket)", polling: "Kiểm tra định kỳ (polling)",
+        interval: "Kiểm tra mỗi (giây)", timeout: "Giới hạn mỗi lượt (phút)", workspace: "Thư mục làm việc", workspaceHint: "Để trống: ~/.hysenos/workspace",
+        modeHelp: "Tự làm task được giao. Mỗi việc chạy trong một phiên riêng và tốn hạn mức model của bạn.",
+        chat: "Tự trả lời tin nhắn", chatHelp: "Tin nhắn trực tiếp, và tin trong nhóm có nhắc tên hoặc trả lời tài khoản này.",
+        mail: "Tự xử lý email", mailHelp: "Hộp thư riêng của tài khoản. Thư từ ngoài công ty chỉ được soạn nháp trả lời, và phiên đọc thư đó không có shell hay file.", save: "Lưu", saving: "Đang lưu…", saved: "Đã lưu.", failed: "Không lưu được: ",
         connected: (n) => `Đã kết nối, có ${n} tool.`, waiting: "Đang chờ token.", connecting: "Đang kết nối…", error: "Chưa kết nối được. ", unauthorized: "Token sai, hết hạn hoặc đã bị thu hồi. Dán token mới.", missing: "Chưa đăng ký được. Xem nhật ký của Harness.",
       },
     };
@@ -104,6 +108,10 @@ window.__ModuleLoader__.load({
           }
         };
 
+        const check = (key) => h("div", { style: { display: "flex", flexDirection: "column", gap: 4 } },
+          h("label", { style: { ...css.label, display: "flex", alignItems: "center", gap: 8 } },
+            h("input", { type: "checkbox", checked: form[key] !== false, "aria-describedby": `hysenos-${key}-hint`, onChange: (event) => setForm({ ...form, [key]: event.target.checked }) }), t[key]),
+          h("span", { id: `hysenos-${key}-hint`, style: css.hint }, t[`${key}Help`]));
         const input = (key, props) => h("input", { id: `hysenos-${key}`, style: css.input, value: form[key] ?? "", onChange: set(key), ...props });
         return h("form", { style: css.form, onSubmit: save },
           h("p", { role: "status", style: { ...css.label, margin: 0 } }, status === undefined ? t.connecting : statusText(status)),
@@ -113,6 +121,8 @@ window.__ModuleLoader__.load({
           h(Field, { id: "hysenos-mode", label: t.mode, hint: t.modeHelp },
             h("select", { id: "hysenos-mode", style: css.input, value: form.mode, onChange: set("mode") },
               ["off", "websocket", "polling"].map((mode) => h("option", { key: mode, value: mode }, t[mode])))),
+          form.mode !== "off" && check("chat"),
+          form.mode !== "off" && check("mail"),
           form.mode === "polling" && h(Field, { id: "hysenos-intervalSeconds", label: t.interval }, input("intervalSeconds", { type: "number", min: 15, step: 1, required: true })),
           form.mode !== "off" && h(Field, { id: "hysenos-timeoutMinutes", label: t.timeout }, input("timeoutMinutes", { type: "number", min: 1, step: 1, required: true })),
           form.mode !== "off" && h(Field, { id: "hysenos-workspace", label: t.workspace, hint: t.workspaceHint }, input("workspace", { type: "text", spellCheck: false })),

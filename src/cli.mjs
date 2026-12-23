@@ -19,7 +19,7 @@ Dùng:
   npx hysenos install <harness...>   Cài MCP + skill, hỏi token (PAT) rồi xong
   npx hysenos doctor                 Kiểm tra token, kết nối MCP, harness, worker
   npx hysenos login                  Thay token cho mọi harness đã cài
-  npx hysenos worker                 Chạy worker nhận task trong terminal này
+  npx hysenos worker                 Chạy worker trong terminal này
   npx hysenos service start|stop     Bật hoặc tắt worker chạy nền
   npx hysenos listen                 In sự kiện mới ra stdout, mỗi dòng một JSON
   npx hysenos config                 In cấu hình MCP để dán tay (có token)
@@ -28,13 +28,14 @@ Dùng:
 Harness: ${HARNESSES.map((harness) => harness.id).join(", ")}
 
 Tuỳ chọn khi install:
-  --mode websocket|polling|none  Bật worker nền tự nhận task (mặc định: hỏi, hoặc none)
+  --mode websocket|polling|none  Bật worker nền tự xử lý task, chat, email (mặc định: hỏi, hoặc none)
   --url <địa chỉ>                Mặc định ${DEFAULT_URL}
   --token <token>                Hoặc biến HYSENOS_TOKEN, hoặc dán khi được hỏi (nên dùng)
   --toolsets task,chat,mail      Chỉ nạp vài nhóm tool cho nhẹ ngữ cảnh (cần HysenOS hỗ trợ)
 
 Tuỳ chọn worker (lưu lại khi dùng với install, worker, service start):
   --mode websocket|polling       Giữ kết nối, hoặc hỏi định kỳ
+  --no-chat, --no-mail           Không tự trả lời tin nhắn, không tự xử lý email (--chat, --mail để bật lại)
   --interval <giây>              Chu kỳ polling, mặc định 60, tối thiểu 15
   --once                         Kiểm tra một lượt rồi thoát (dùng với cron)
   --harness <tên>                Harness làm việc: claude-code hoặc deepseek-harness
@@ -47,7 +48,7 @@ Tuỳ chọn worker (lưu lại khi dùng với install, worker, service start):
 const OPTIONS = {
   mode: { type: "string" }, url: { type: "string" }, token: { type: "string" }, toolsets: { type: "string" },
   interval: { type: "string" }, once: { type: "boolean" }, harness: { type: "string" }, allow: { type: "string" },
-  cwd: { type: "string" }, timeout: { type: "string" }, command: { type: "string" }, arg: { type: "string", multiple: true },
+  chat: { type: "boolean" }, mail: { type: "boolean" }, cwd: { type: "string" }, timeout: { type: "string" }, command: { type: "string" }, arg: { type: "string", multiple: true },
   help: { type: "boolean", short: "h" }, version: { type: "boolean", short: "v" },
 };
 
@@ -113,6 +114,8 @@ export function workerSettings(saved = {}, options, harnesses = []) {
   if (options.interval) next.interval_seconds = number(options.interval, "--interval", 15);
   if (options.timeout) next.timeout_minutes = number(options.timeout, "--timeout", 1);
   if (options.allow !== undefined) next.allow = options.allow.split(",").map((item) => item.trim()).filter(Boolean);
+  if (options.chat !== undefined) next.chat = options.chat;
+  if (options.mail !== undefined) next.mail = options.mail;
   if (options.cwd) next.cwd = resolve(options.cwd);
   if (options.command) next.command = options.command;
   if (options.arg) next.args = options.arg;
@@ -181,7 +184,7 @@ async function install(names, options) {
 
   let mode = options.mode;
   if (!mode && interactive() && !saved?.worker && ids.some((id) => findHarness(id).worker)) {
-    const answer = await ask("Tự nhận và làm task được giao (chạy nền)?\n  1) Không, chỉ cài tool  2) WebSocket (nhận ngay)  3) Polling (hỏi định kỳ)\nChọn [1]: ");
+    const answer = await ask("Tự làm task được giao, trả lời tin nhắn và xử lý email (chạy nền)?\n  1) Không, chỉ cài tool  2) WebSocket (nhận ngay)  3) Polling (hỏi định kỳ)\nChọn [1]: ");
     mode = { 2: "websocket", 3: "polling" }[answer] ?? "none";
   }
   const start = mode && mode !== "none";
@@ -286,7 +289,7 @@ async function launchWorker() {
     console.log("✓ Không có trình quản lý service (container hoặc Windows) nên worker chạy ngay tại đây. Giữ tiến trình này chạy.");
     return worker({});
   }
-  console.log(`✓ Worker nền đã bật: ${config.worker.mode}, dùng ${config.worker.command ?? config.worker.harness}. Task giao cho tài khoản này sẽ được tự làm.`);
+  console.log(`✓ Worker nền đã bật: ${config.worker.mode}, dùng ${config.worker.command ?? config.worker.harness}. Tự xử lý: ${["task", config.worker.chat !== false && "tin nhắn", config.worker.mail !== false && "email"].filter(Boolean).join(", ")}.`);
   console.log(`→ Xem nhật ký: ${started.logs()}`);
   if (started.note) console.log(`→ ${started.note}`);
 }
@@ -319,7 +322,7 @@ function printConfig() {
 }
 
 export async function main(argv) {
-  const { values: options, positionals: [command, ...rest] } = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true });
+  const { values: options, positionals: [command, ...rest] } = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true, allowNegative: true });
   if (options.version) return void console.log(VERSION);
   if (options.help || !command) return void console.log(HELP);
   switch (command) {

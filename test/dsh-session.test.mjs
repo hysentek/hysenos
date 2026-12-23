@@ -6,13 +6,13 @@ import { test } from "node:test";
 import { runInSession, skillFrom } from "../dsh/session.mjs";
 
 /** DSH giả: phiên kết thúc với lý do cho trước ngay sau khi nhận prompt. */
-function fakeDsh({ connected = true, reason = { kind: "completed" }, hang = false } = {}) {
-  const calls = { prompts: [], policies: [], cancelled: 0 };
+function fakeDsh({ connected = true, reason = { kind: "completed" }, hang = false, guard = true } = {}) {
+  const calls = { prompts: [], policies: [], guards: [], cancelled: 0 };
   let listener = () => {};
   const ctx = {
     mcpManager: { list: () => [{ name: "hysen-os", status: { state: connected ? "connected" : "failed" } }] },
     on: (_event, handler) => { listener = handler; return () => { listener = () => {}; }; },
-    get: () => ({ get: (id) => ({ session: { id } }) }),
+    get: () => ({ get: (id) => ({ session: { id }, ctx: guard ? { tools: { guard: (check) => calls.guards.push(check) } } : {} }) }),
     sessionController: {
       create: async () => ({ sessionId: "s1" }),
       rename: async () => {},
@@ -26,7 +26,7 @@ function fakeDsh({ connected = true, reason = { kind: "completed" }, hang = fals
     },
   };
   const run = (extra = {}) => runInSession(ctx, {
-    task: { title: "Việc" }, prompt: "làm đi", timeoutMs: 5000, signal: new AbortController().signal, cwd: mkdtempSync(join(tmpdir(), "hysenos-")),
+    title: "Việc", prompt: "làm đi", timeoutMs: 5000, signal: new AbortController().signal, cwd: mkdtempSync(join(tmpdir(), "hysenos-")),
     setApprovalPolicy: (session, policy) => calls.policies.push([session.id, policy]), ...extra,
   });
   return { calls, run };
@@ -41,7 +41,7 @@ test("plugin DSH: chạy task trong một phiên không hỏi duyệt, chờ đ�
 
 test("plugin DSH: chưa nối được tool thì không mở phiên", async () => {
   const { calls, run } = fakeDsh({ connected: false });
-  assert.match((await run()).why, /chưa nối được/);
+  assert.match((await run({ connectMs: 0 })).why, /chưa nối được/);
   assert.equal(calls.prompts.length, 0);
 });
 
@@ -50,6 +50,18 @@ test("plugin DSH: phiên lỗi hoặc quá giờ thì báo thất bại", async 
   const slow = fakeDsh({ hang: true });
   assert.match((await slow.run({ timeoutMs: 20 })).why, /quá/);
   assert.equal(slow.calls.cancelled, 1);
+});
+
+test("plugin DSH: thư từ ngoài công ty thì phiên chỉ dùng được tool đã liệt kê; không gắn được rào thì không chạy", async () => {
+  const { calls, run } = fakeDsh();
+  assert.equal((await run({ tools: ["mail_draft"] })).ok, true);
+  const [check] = calls.guards;
+  assert.equal(check({ name: "mcp__hysen-os__mail_draft" }), undefined);
+  for (const name of ["bash", "read", "run_code", "web_fetch", "mail_draft", "mcp__hysen-os__mail_send", "mcp__hysen-os__task_create"]) assert.ok(check({ name }), name);
+  const open = fakeDsh({ guard: false });
+  assert.equal((await open.run({ tools: ["mail_draft"] })).skip, true);
+  assert.equal(open.calls.prompts.length, 0);
+  assert.equal((await open.run()).ok, true);
 });
 
 test("plugin DSH: đọc được skill đi kèm", () => {

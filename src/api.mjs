@@ -38,22 +38,39 @@ async function request(config, path, init = {}) {
 const getJson = async (config, path) => JSON.parse(await request(config, path));
 
 export const getMe = (config) => getJson(config, "/api/me");
-export const getTask = (config, id) => getJson(config, `/api/tasks/${encodeURIComponent(id)}`);
+export const getTask = (config, task) => getJson(config, `/api/tasks/${encodeURIComponent(task)}`);
 export const getEvents = (config, since) => getJson(config, `/api/events?since_seq=${since}&limit=200`);
 
-export async function listOpenTasks(config) {
+async function listAll(config, path) {
   const items = [];
   let cursor = null;
   do {
-    const page = await getJson(config, `/api/tasks?view=assigned&status=todo,doing&limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+    const page = await getJson(config, `${path}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
     items.push(...page.items);
     cursor = page.next_cursor;
   } while (cursor);
   return items;
 }
 
-export const commentTask = (config, id, body) =>
-  request(config, `/api/tasks/${encodeURIComponent(id)}/comments`, { method: "POST", body: JSON.stringify({ body }) });
+const send = (config, method, path, body) => request(config, path, { method, body: JSON.stringify(body) });
+const id = encodeURIComponent;
+
+export const listOpenTasks = (config) => listAll(config, "/api/tasks?view=assigned&status=todo,doing&limit=100");
+
+/** Kênh chat của tài khoản, tin mới nhất trước. */
+export const listChannels = (config) => listAll(config, "/api/chat/channels?limit=100");
+/** 50 tin mới nhất của kênh, cũ trước. */
+export const getChatMessages = async (config, channel) => (await getJson(config, `/api/chat/channels/${id(channel)}/messages?limit=50`)).items;
+export const markChatRead = (config, channel, seq) => send(config, "POST", `/api/chat/channels/${id(channel)}/read`, { seq });
+export const sendChat = (config, channel, body) => send(config, "POST", `/api/chat/channels/${id(channel)}/messages`, { body });
+
+export const listMailboxes = async (config) => (await getJson(config, "/api/mail/mailboxes")).items;
+/** Luồng thư chưa đọc trong hộp thư đến, mới nhất trước. */
+export const listUnreadThreads = (config, mailbox) => listAll(config, `/api/mail/mailboxes/${id(mailbox)}/threads?folder=inbox&unread=true&limit=100`);
+export const getMailThread = (config, thread) => getJson(config, `/api/mail/threads/${id(thread)}`);
+export const markMailRead = (config, thread, read) => send(config, "PATCH", `/api/mail/threads/${id(thread)}`, { read });
+
+export const commentTask = (config, task, body) => send(config, "POST", `/api/tasks/${id(task)}/comments`, { body });
 
 /** Gọi MCP tools/list, trả tên tool mà token này được dùng. */
 export async function listTools(config, mcpPath) {
